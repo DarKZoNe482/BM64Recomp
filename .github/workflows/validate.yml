@@ -20,6 +20,7 @@ jobs:
   build-linux:
     runs-on: ubuntu-22.04
     strategy:
+      fail-fast: false
       matrix:
         type: [ Debug, Release ]
         os: [ ubuntu-22.04 ]
@@ -118,6 +119,7 @@ jobs:
       FREEDESKTOP_VERSION: 23.08
       LLVM_VERSION: 18
     strategy:
+      fail-fast: false
       matrix:
         type: [ Debug, Release ]
         os: [ ubuntu-latest ]
@@ -168,6 +170,7 @@ jobs:
   build-linux-arm64:
     runs-on: ubuntu-22.04-arm
     strategy:
+      fail-fast: false
       matrix:
         type: [ Debug, Release ]
         os: [ ubuntu-22.04 ]
@@ -262,6 +265,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         type: [ Debug, RelWithDebInfo ]
     name: windows (${{ matrix.type }})
@@ -360,6 +364,7 @@ jobs:
   build-macos:
     runs-on: macos-14
     strategy:
+      fail-fast: false
       matrix:
         type: [ Debug, Release ]
     name: macos (x64, arm64, ${{ matrix.type }})

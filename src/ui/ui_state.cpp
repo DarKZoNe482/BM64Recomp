@@ -1,12 +1,12 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
-#include "netplay.h"
-#include "level_editor.h"
-#include "restart.h"
 #include <SDL_video.h>
 #else
 #include <SDL2/SDL_video.h>
 #endif
+#include "netplay.h"
+#include "level_editor.h"
+#include "restart.h"
 #include <chrono>
 
 #include "rt64_render_hooks.h"
