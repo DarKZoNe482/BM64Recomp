@@ -1,0 +1,60 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish (e.g. v1.0.0-cheat)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/validate.yml
+    secrets: inherit
+
+  publish:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: BM64Recompiled-*
+          path: artifacts
+
+      - name: Prepare release assets
+        run: |
+          mkdir out
+          cd artifacts
+          ls -R . | head -100
+          pick() { # pick <artifact-dir> <glob> <output-name>
+            if [ -d "$1" ]; then cp $1/$2 "../out/$3"; else echo "::warning::missing artifact $1"; fi
+          }
+          pick BM64Recompiled-AppImage-X64-Release   '*.AppImage' BM64Recompiled-x86_64.AppImage
+          pick BM64Recompiled-AppImage-ARM64-Release '*.AppImage' BM64Recompiled-aarch64.AppImage
+          pick BM64Recompiled-Flatpak-X64-Release    '*.flatpak'  BM64Recompiled-x86_64.flatpak
+          pick BM64Recompiled-Linux-X64-Release      '*.tar.gz'   BM64Recompiled-Linux-x86_64.tar.gz
+          pick BM64Recompiled-Linux-ARM64-Release    '*.tar.gz'   BM64Recompiled-Linux-aarch64.tar.gz
+          pick BM64Recompiled-macOS-Release          '*.zip'      BM64Recompiled-macOS.zip
+          if [ -d BM64Recompiled-Windows-RelWithDebInfo ]; then
+            (cd BM64Recompiled-Windows-RelWithDebInfo && zip -r ../../out/BM64Recompiled-Windows-x64.zip .)
+          else
+            echo "::warning::missing artifact BM64Recompiled-Windows-RelWithDebInfo"
+          fi
+          chmod +x ../out/*.AppImage 2>/dev/null || true
+          ls -la ../out
+
+      - name: Publish release
+        run: |
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" out/* \
+            --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes $prerelease
