@@ -27,9 +27,9 @@
 #endif
 
 namespace {
-constexpr const char* LATEST_URL = "https://api.github.com/repos/Mayo0x0/BM64Recomp/releases/latest";
-constexpr const char* DOWNLOAD_PREFIX = "https://github.com/Mayo0x0/BM64Recomp/releases/download/";
-constexpr const char* ASSET_NAME = "BM64Recompiled-Windows-Release.zip";
+constexpr const char* LATEST_URL = "https://api.github.com/repos/DarKZoNe482/BM64Recomp/releases/latest";
+constexpr const char* DOWNLOAD_PREFIX = "https://github.com/DarKZoNe482/BM64Recomp/releases/download/";
+constexpr const char* ASSET_NAME = "BM64Recompiled-Windows-x64.zip";
 constexpr const char* OLD_SUFFIX = ".update-old";
 
 std::mutex mutex;
