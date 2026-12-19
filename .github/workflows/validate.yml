@@ -263,7 +263,7 @@ jobs:
           name: BM64Recompiled-AppImage-ARM64-${{ matrix.type }}
           path: BM64Recompiled-*.AppImage
   build-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
