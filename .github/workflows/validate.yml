@@ -83,7 +83,7 @@ jobs:
           cp cmake-build/RSPRecomp ..
       - name: Run N64Recomp & RSPRecomp
         run: |
-          ./N64Recomp bm64.us.toml
+          python3 tools/eightslots/ci_generate.py ./N64Recomp
           ./RSPRecomp aspMain.toml
 
       - name: Build BM64Recomp
@@ -231,7 +231,7 @@ jobs:
           cp cmake-build/RSPRecomp ..
       - name: Run N64Recomp & RSPRecomp
         run: |
-          ./N64Recomp bm64.us.toml
+          python3 tools/eightslots/ci_generate.py ./N64Recomp
           ./RSPRecomp aspMain.toml
 
       - name: Build BM64Recomp
@@ -317,7 +317,7 @@ jobs:
           cp cmake-build/RSPRecomp.exe ..
       - name: Run N64Recomp & RSPRecomp
         run: |
-          ./N64Recomp.exe bm64.us.toml
+          python tools/eightslots/ci_generate.py ./N64Recomp.exe
           ./RSPRecomp.exe aspMain.toml
       - name: Build BM64Recomp
         run: |-
@@ -412,7 +412,7 @@ jobs:
           cp cmake-build/RSPRecomp ..
       - name: Run N64Recomp & RSPRecomp
         run: |
-          ./N64Recomp bm64.us.toml
+          python3 tools/eightslots/ci_generate.py ./N64Recomp
           ./RSPRecomp aspMain.toml
       - name: Build BM64Recomp
         run: |-
