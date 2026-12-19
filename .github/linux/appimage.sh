@@ -28,6 +28,10 @@ cp .github/linux/BM64Recompiled.desktop AppDir/
 mv squashfs-root/ deploy
 ./deploy/AppRun --appdir=AppDir/ -d AppDir/BM64Recompiled.desktop -i AppDir/BM64Recompiled.png -e AppDir/usr/bin/BM64Recompiled --plugin gtk
 sed -i 's/exec/#exec/g' AppDir/AppRun
+# gdk-pixbuf's loaders.cache lists loaders by bare filename (e.g. "libpixbufloader-svg.so"),
+# so dlopen needs to be able to find them, otherwise the GTK file dialog aborts on SteamOS.
+echo 'export LD_LIBRARY_PATH="$this_dir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"' >> AppDir/AppRun
+echo 'export GDK_PIXBUF_MODULEDIR="$this_dir/usr/lib/gdk-pixbuf-2.0/2.10.0/loaders"' >> AppDir/AppRun
 echo 'if [ -f "portable.txt" ]; then' >> AppDir/AppRun
 echo '    APP_FOLDER_PATH=$PWD' >> AppDir/AppRun
 echo '    cd "$this_dir"/usr/bin/' >> AppDir/AppRun
