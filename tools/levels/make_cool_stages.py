@@ -10,7 +10,7 @@ Map characters (one per tile of the arena's inside; a wall is put around it):
   1 to 8  start of that player (free floor)
   W  raised floor (one layer up, free)           Q  raised floor that may get a random block
   O  raised floor with a soft block               P  raised floor with a soft block holding power
-  T  floor two layers up (free)
+  T  floor two layers up (free)                   A  the same with a soft block holding power
   > < v ^  ramp from the floor up to raised floor, rising toward +x, -x, +z (down in the map), -z
   ) ( ] [  ramp from raised floor up to T, rising toward +x, -x, +z, -z
 """
@@ -47,7 +47,7 @@ def column_of(ch, tall):
         return [], None
     if ch in "WQOP":
         return [0xF, 1], 1
-    if ch == "T":
+    if ch in "TA":
         return [0xF, 0xF, 1], 2
     if ch in RAMP0:
         return [RAMP0[ch]], None
@@ -62,7 +62,7 @@ def top(ch):
         return None
     if ch in "WQOP":
         return 1
-    if ch == "T":
+    if ch in "TA":
         return 2
     if ch in RAMP1:
         return 1
@@ -82,7 +82,7 @@ def build(name, stage, rows, rules, out, tall=None, sources=None):
 
     w, d = len(rows[0]), len(rows)
     assert all(len(r) == w for r in rows), f"{name}: rows of different length"
-    tall = tall or (3 if any("T" in r for r in rows) else 2)  # the outer wall stays above everything one can climb
+    tall = tall or (3 if any("T" in r or "A" in r for r in rows) else 2)  # the outer wall stays above everything one can climb
     assert tall + 1 <= layers, f"{name}: stage {stage} has {layers} layers, needs {tall + 1}"
     # The stage's own arena: where the looks come from, and the centre the new one is put on.
     walls = [(x, z) for z in range(depth) for x in range(width) if kind(x, 0, z) == 0xF]
@@ -126,16 +126,16 @@ def build(name, stage, rows, rules, out, tall=None, sources=None):
                 used = max([l + 1 for l, k in enumerate(want_full) if k] + [l + 1 for l, k in enumerate(have) if k] + [1])
                 shape.append([x, z, "".join("." if k == 0 else "%X" % k for k in want_full[:used])])
             if want:
-                src = wall_src if ch in "#XWQOPT" else sources.get("floor", floor_src)
-                src = sources.get(ch, src)
+                src = wall_src if ch in "#XWQOPTA" else sources.get("floor", floor_src)
+                src = sources.get("T" if ch == "A" else ch, src)
                 if (x, z) != src:
                     looks.append([x, z, src[0], src[1]])
             if floor is not None:
-                block = {".": "random", "Q": "random", "o": "soft", "O": "soft", "P": "soft", "H": "hard"}.get(ch, "free")
+                block = {".": "random", "Q": "random", "o": "soft", "O": "soft", "P": "soft", "A": "soft", "H": "hard"}.get(ch, "free")
                 if ch in ITEMS:
                     block = "soft"
                     items.append([x, floor, z, ITEMS[ch]])
-                if ch == "P":
+                if ch in "PA":
                     items.append([x, floor, z, "power"])
                 tiles.append([x, floor, z, block])
             if ch in "12345678":
@@ -217,7 +217,7 @@ def clear_starts(m, starts):
     w, d = len(m[0]), len(m)
     for (x, z), ch in starts.items():
         for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2), (1, 1), (-1, 1), (1, -1), (-1, -1)):
-            if 0 <= x + a < w and 0 <= z + b < d and m[z + b][x + a] not in "#X ><v^WQOPT":
+            if 0 <= x + a < w and 0 <= z + b < d and m[z + b][x + a] not in "#X ><v^WQOPTA":
                 m[z + b][x + a] = ","
         put(m, x, z, ch)
 

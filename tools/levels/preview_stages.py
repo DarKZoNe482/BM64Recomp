@@ -34,9 +34,9 @@ const M=__MAPS__;
 const maps=Object.values(M),G=['#5fa83c','#d9cdb8','#f08a4b'],SD=['#3c7226','#a39680','#b95821'],SE=['#2f5a1d','#80745f','#8f3f14'];
 const PC=['#ffffff','#26262b','#d92b2b','#2456d6','#2f9e44','#e0b400','#8444c4','#e8701a'];
 const R={'>':[0,1,0],'<':[0,-1,0],'v':[0,0,1],'^':[0,0,-1],')':[1,1,0],'(':[1,-1,0],']':[1,0,1],'[':[1,0,-1]};
-const IT={f:['F','feu'],b:['B','bombe'],r:['R','télécommande'],p:['P','puissance'],s:['S','crâne'],k:['♥','cœur'],P:['P','puissance']};
-const hgt=c=>'WQOP'.includes(c)?1:c=='T'?2:R[c]?R[c][0]:0;
-const soft=c=>'oOPfbrpskH'.includes(c);
+const IT={f:['F','feu'],b:['B','bombe'],r:['R','télécommande'],p:['P','puissance'],s:['S','crâne'],k:['♥','cœur'],P:['P','puissance'],A:['P','puissance']};
+const hgt=c=>'WQOP'.includes(c)?1:'TA'.includes(c)?2:R[c]?R[c][0]:0;
+const soft=c=>'oOPAfbrpskH'.includes(c);
 const poly=(p,f,x='')=>`<polygon points="${p.map(q=>q.map(n=>n.toFixed(1)).join()).join(' ')}" fill="${f}" stroke="#0004" stroke-width=".8" ${x}/>`;
 const disc=(x,y,n,r)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${PC[n-1]}" stroke="#111" stroke-width="1.5"/><text x="${x}" y="${y+r*.42}" text-anchor="middle" font-size="${r*1.25}" font-weight="800" fill="${n==1||n==6?'#111':'#fff'}">${n}</text>`;
 function iso(m){const A=26,B=14,H=30,D=m.length,W=m[0].length;let o='';
@@ -78,12 +78,11 @@ SECTION = """<section class="%s"><div class="in"><h2>%s</h2><p>%s</p><div class=
 <section><div class="in two"><div><h3>Plan</h3><div id="p%d"></div></div>
 <div><h3>Section along the middle row</h3><div id="c%d"></div></div></div></section>"""
 
-if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
+
+def main(out, names):
     maps, sections = {}, []
     for name, stage, make, *_ in STAGES:
-        if len(sys.argv) > 2 and name not in sys.argv[2:]:
+        if names and name not in names:
             continue
         rows, i = make(), len(maps)
         check_connected(name, rows)
@@ -91,5 +90,11 @@ if __name__ == "__main__":
         about = " ".join((make.__doc__ or "").split())
         sections.append(SECTION % ("ab"[i % 2], name, f"{len(rows[0])} x {len(rows)}, stage {stage + 1}. {about}", i, i, i))
     page = PAGE.replace("__SECTIONS__", "\n".join(sections)).replace("__MAPS__", json.dumps(maps))
-    open(sys.argv[1], "w", encoding="utf-8").write(page)
-    print("wrote", sys.argv[1], ":", ", ".join(maps))
+    open(out, "w", encoding="utf-8").write(page)
+    print("wrote", out, ":", ", ".join(maps))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    main(sys.argv[1], sys.argv[2:])

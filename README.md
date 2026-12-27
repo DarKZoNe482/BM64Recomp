@@ -6,7 +6,7 @@ This is a fork of [RevoSucks/BM64Recomp](https://github.com/RevoSucks/BM64Recomp
 * **Online multiplayer (netplay)**: lockstep netplay over UDP, several players per PC, direct or through a relay server. See [Online Multiplayer (Netplay)](#online-multiplayer-netplay).
 * **Own level for every computer player**: each CPU plays at the level set for it. The original game used the level of the last started CPU for all of them.
 * **Level editor** for the battle stages: change the stage's shape (raise and lower tiles, holes, ramps), where blocks are (soft, hard, none, random), where players 1 to 8 start, which item a block holds and some rules, right in the stage with the mouse. Open it with *Level Editor* in the launcher. See [Level editor](#level-editor).
-* **Extra stages**: levels can come after the game's own stages in Stage Select instead of replacing one. Four come with the game: *Big Crossroads*, *Big Labyrinth*, *Rampart* and *Twin Towers*. See [Extra stages](#extra-stages).
+* **Extra stages**: levels can come after the game's own stages in Stage Select instead of replacing one. Nine come with the game: *Big Crossroads*, *Big Labyrinth*, *Catwalks*, *Four Corners*, *Halfpipe*, *Locks*, *Rampart*, *Stone Garden* and *Twin Towers*. See [Extra stages](#extra-stages).
 * **Reset button** at the top of the in-game menu (Esc), also in netplay.
 * **Cheat "Unlock all Battle Stages"** (Settings, Cheats): all 10 battle stages in Stage Select. Without it you get the original 6 and the ones your save unlocked. It applies when you next enter the Battle menu.
 * **Several controllers**: one controller or keyboard per port, with rumble and controller pak / rumble pak per port (from [RevoSucks/BM64Recomp#17](https://github.com/RevoSucks/BM64Recomp/pull/17) and [#18](https://github.com/RevoSucks/BM64Recomp/pull/18)).
@@ -23,6 +23,9 @@ How the 8 player slots are made is described in [tools/eightslots/README.md](too
 | ![Results with 8 players](docs/screenshots/results_8_players.jpg)<br>Results screen with 8 players | ![Level editor](docs/screenshots/level_editor.jpg)<br>Level editor |
 | ![Level list](docs/screenshots/level_list.jpg)<br>Level list in the launcher | ![Netplay lobby](docs/screenshots/netplay_lobby.jpg)<br>Netplay lobby: connection and ping per player |
 | ![Twin Towers](docs/screenshots/extra_twin_towers.jpg)<br>Extra stage *Twin Towers* in the level editor | ![Rampart](docs/screenshots/extra_rampart.jpg)<br>Extra stage *Rampart* in the level editor |
+| ![Stone Garden](docs/screenshots/extra_stone_garden.jpg)<br>Extra stage *Stone Garden* in the level editor | ![Locks](docs/screenshots/extra_locks.jpg)<br>Extra stage *Locks* in the level editor |
+| ![Four Corners](docs/screenshots/extra_four_corners.jpg)<br>Extra stage *Four Corners* in the level editor | ![Catwalks](docs/screenshots/extra_catwalks.jpg)<br>Extra stage *Catwalks* in the level editor |
+| ![Halfpipe](docs/screenshots/extra_halfpipe.jpg)<br>Extra stage *Halfpipe* in the level editor | |
 | ![F6 ping overlay](docs/screenshots/netplay_f6.jpg)<br>Netplay in the game, **F6**: ping and connection | ![Disconnect notice](docs/screenshots/netplay_disconnect.jpg)<br>A player dropped out of the session |
 | ![Settings, General](docs/screenshots/settings_general.jpg)<br>Settings: *Check for Updates*, *Quick Start - Battle Mode* | ![Settings, Cheats](docs/screenshots/settings_cheats.jpg)<br>Cheats: *Unlock all Battle Stages* |
 | ![Mods](docs/screenshots/mods.jpg)<br>The two battle mods | ![Launcher](docs/screenshots/launcher.jpg)<br>Launcher with *Netplay* and *Level Editor* |
@@ -47,6 +50,11 @@ The levels in [assets/levels](assets/levels) come with the game: at the first st
 
 * *Twin Towers* (stage 1): three levels; two towers on terraces, joined at the top by a bridge that is a wall for those on the ground.
 * *Rampart* (stage 1): two levels; a raised ring around a court with the prizes, reached by going up, along the ring and down.
+* *Stone Garden* (stage 1): two levels; a raised diamond cut in four by two lanes that cross at the prize.
+* *Locks* (stage 10): two levels; two long banks joined by two dikes, with the prize in the basin between them.
+* *Four Corners* (stage 4): two levels, small; everyone starts in a cross of trenches below four terraces.
+* *Catwalks* (stage 8): three levels; walkways above the deck that meet at a lookout.
+* *Halfpipe* (stage 1): three levels; slopes rise on both sides of the valley where everyone starts.
 * *Big Crossroads* and *Big Labyrinth*: the two big stages above.
 
 Limits: changed tiles are drawn as plain blocks with the stage's textures, so decorations on them go and their shading can differ a little from the rest; moving parts of a stage stay as they are. Computer players have not been checked on ramps they would need to reach a raised area. On a bigger stage the ground outside the stage's own model stays black, and the top row can sit under the score display.

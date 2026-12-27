@@ -85,6 +85,88 @@ def rampart():
     return text(m)
 
 
+TURN = str.maketrans("><v^)(][12345678", "<>^v()[]21436587")     # half a turn
+FLIP = str.maketrans("v^][12345678", "^v[]43216587")             # front/back
+
+
+def whole(rows, turn=True):
+    """The map from its upper half and middle row; the lower half is the upper one turned by half a turn, or flipped (None:
+    rows is the whole map). The floor around the starts is cleared."""
+    if turn is not None:
+        rows = rows + [(r[::-1].translate(TURN) if turn else r.translate(FLIP)) for r in rows[-2::-1]]
+    m = [list(r) for r in rows]
+    clear_starts(m, {(x, z): ch for z, r in enumerate(rows) for x, ch in enumerate(r) if ch in "12345678"})
+    return text(m)
+
+
+def stone_garden():
+    """After stage 1 (the paved diamond): the diamond is raised and cut in four by two lanes that cross at the prize."""
+    return whole(["1,.f..,,,5,,,..f.,3",
+                  ",X.o...,,,,,...o.X,",
+                  "....,,WW,,,WW,,....",
+                  "b..,,WWW<,>WWW,,..b",
+                  "..,,OWQW<,>WQWO,,..",
+                  "7.,WWWWW,,,WWWWW,.,",
+                  ",,,,^^,,X,X,,^^,,,,",
+                  ",,r,,,,,,p,,,,,,r,,"])
+
+
+def locks():
+    """After stage 2 (the canal): two long banks joined by two dikes; the canal between them is cut into three basins."""
+    return whole(["1,.f..,,5,,..f.,3",
+                  ".,....X,,,X....,.",
+                  "..,vv,..b..,vv,..",
+                  ",.WWWWQWWWQWWWW.,",
+                  "o.WOWWWWXWWWWOW.o",
+                  ",.WWWQWWWWWQWWW.,",
+                  "7,.>WW^^,,,WW,.,,",
+                  ",,,>WW,,p,,WW<,,,"])
+
+
+def four_corners():
+    """After stage 4 (the sunken basin): everyone starts down in a cross of trenches, below four terraces."""
+    return whole(["WWWW5.,.,.7WWWW",
+                  "WOWQ,..b..,QWOW",
+                  "WWWW<,...,>WWWW",
+                  "QWWW<,...,>WWWQ",
+                  "1^^.,X...X,.^^3",
+                  ",,,.f,H,H,f.,,,",
+                  ".k...,,p,,...k."])
+
+
+def catwalks():
+    """After stage 5 (the castle hall): walkways cross above the floor and meet at a lookout, the highest point."""
+    return whole(["1,..f..,,5,,..f..,3",
+                  ",..,vv..,,,..vv,..,",
+                  "..X,WW.o...o.WW,X..",
+                  ".b.,WW<,...,>WW,.b.",
+                  "...,WW<,.r.,>WW,...",
+                  "o..,OW,,,,,,,WO,..o",
+                  ",>WWWWW)TTTWWWWWW,,",
+                  "7>WWWWW)TAT(WWWWW<8"])
+
+
+def halfpipe():
+    """After stage 6 (the slide): slopes on both sides rise two levels from a valley where everyone starts."""
+    return whole(["TTTWW1,..5..,3WWTTT",
+                  "TTTWO,..X,X..,OWTTT",
+                  "TT(W<,.......,>W)TT",
+                  "TT(W<,.b...b.,>W)TT",
+                  "TTTWQ..X...X..QWTTT",
+                  "TATWW.,,,o,,,.WWTAT",
+                  "TT(W<,,..H..,,>W)TT",
+                  "TT(W<7,.fpf.,8>W)TT"])
+
+
+def looks(floor=None, raised=None, high=None, ramps=None, wall=None):
+    """Sources for build(): the stage's columns that floors, raised floors, the top level, ramps and walls
+    (outer wall and pillars) look like."""
+    d = {"floor": floor, "T": high or raised, "#": wall, "X": wall}
+    d.update({ch: raised for ch in "WQOP"})
+    d.update({ch: ramps for ch in "><v^)(]["})
+    return {k: v for k, v in d.items() if v}
+
+
 # Stage 1's looks: pale paving for ramps from the ground, which are hard to see as grass on grass, and for the top level.
 PAVING = (23, 17)
 STAGE1 = {"floor": (18, 11), "T": PAVING, **{ch: PAVING for ch in RAMP0}}
@@ -93,6 +175,11 @@ STAGE1 = {"floor": (18, 11), "T": PAVING, **{ch: PAVING for ch in RAMP0}}
 STAGES = [
     ("Twin Towers", 0, twin_towers, rules(3, 24), 1, STAGE1),
     ("Rampart", 0, rampart, rules(3, 24), 1, STAGE1),
+    ("Stone Garden", 0, stone_garden, rules(3, 24), 1, STAGE1),
+    ("Locks", 9, locks, rules(3, 24), 1, looks(ramps=(16, 9))),
+    ("Four Corners", 3, four_corners, rules(3, 20), None, looks((18, 15), (17, 9), None, (23, 10))),
+    ("Catwalks", 7, catwalks, rules(3, 24), 1, looks(ramps=(20, 8), wall=(23, 15))),
+    ("Halfpipe", 0, halfpipe, rules(3, 24), None, STAGE1),
     ("Big Crossroads", 0, crossroads, rules(4, 40), None, None),
     ("Big Labyrinth", 7, labyrinth, rules(5, 30), None, None),
 ]

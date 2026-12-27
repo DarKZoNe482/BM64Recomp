@@ -11,6 +11,7 @@ then copy the json files into its `Contents/Resources/assets/levels` too.
 | `make_cool_stages.py` | The map characters (its docstring), `build()` and the map helpers; the two big stages |
 | `preview_stages.py` | Draws the maps as a page: isometric view, plan, section. Needs no game |
 | `screenshot.sh` | Opens a level in the real game's editor and takes a picture (macOS) |
+| `stage_ideas.py` | Ideas that do not ship, each after one of the game's stages; builds and previews them |
 | `make_big_stage.py` | A stage's own arena repeated in four quarters |
 
 ## Steps
@@ -35,11 +36,11 @@ either (`active.json`, "installed"): copy it into the owner's `levels` folder, a
 ## The map
 
 Characters are in the docstring of `make_cool_stages.py`. In short: `.` floor with random blocks, `,` clear floor, `W`
-one layer up, `T` two up, `X` pillar, `H` hard block, space a hole, `o` soft block, `f b r p s k` items, `1`-`8` starts.
+one layer up, `T` two up (`A` with a power bomb block), `X` pillar, `H` hard block, space a hole, `o` soft block, `f b r p s k` items, `1`-`8` starts.
 Ramps point where they **rise**: `> < v ^` ground to `W`, `) ( ] [` `W` to `T`. x goes right, z goes down the map,
 toward the camera. The outer wall is added by `build()`.
 
-Helpers: `grid_map`, `put`, `rect`, `mirror4` (four-way symmetry), `clear_starts` (starts with free floor around them),
+`whole` makes a map from its upper half (half a turn or front/back). Other helpers: `grid_map`, `put`, `rect`, `mirror4` (four-way symmetry), `clear_starts` (starts with free floor around them),
 `text`. Order matters, the last one written wins: areas, ramps, blocks, then `clear_starts`, which also wipes blocks
 within two tiles of a start. `mirror4` overwrites what was put on one of the four tiles before.
 
@@ -78,7 +79,15 @@ map character, or `"floor"`, to the grid column whose top and sides it is drawn 
 
 ## Base stages
 
-Tried with *Rampart* (19 x 15, default looks) on each. Number as in Stage Select.
+Tried with *Rampart* (19 x 15, default looks) on each. Number as in Stage Select. With looks chosen and the right size more
+of them work (see `STAGES` here and in `stage_ideas.py`):
+
+* 2 and 5: no. Their walkways stay in the air over a changed arena.
+* 3: good with its pale stones for `T` and its stairs for ramps.
+* 4 and 7: good at 15 x 13; wider, the building's walls hide the sides. Stairs (4) and brick (7) make clear ramps.
+* 8: green ramps from the hedge at (20, 8). The side walls' columns have see-through sides: (23, 15) does not.
+* 9: a height shows only by the cliff below it: let the cliffs face the camera, pillars beside the ramps.
+* 10: at most 17 wide, then the sea covers no floor.
 
 | Stage | At 19 x 15 |
 |---|---|
