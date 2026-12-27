@@ -1,6 +1,6 @@
 # Bomberman 64: Recompiled
 ## What this fork adds
-This is a fork of [RevoSucks/BM64Recomp](https://github.com/RevoSucks/BM64Recomp). Download it from the [Releases](https://github.com/Mayo0x0/BM64Recomp/releases) page.
+This is a fork of [RevoSucks/BM64Recomp](https://github.com/RevoSucks/BM64Recomp). Download it from the [Releases](https://github.com/DarKZoNe482/BM64Recomp/releases) page.
 
 * **Up to 8 players in Battle mode**, humans or computer players. Players 5 to 8 are set up on a second Player Select page (move right past player 4) and play on controller ports 5 to 8. They are off until you turn them on; the game remembers your choice (`players.json`). Without start points from a level they start spread over the stage, each as far from the others as the stage allows. Includes an 8 player results screen and team battles with 4 teams.
 * **Online multiplayer (netplay)**: lockstep netplay over UDP, several players per PC, direct or through a relay server. See [Online Multiplayer (Netplay)](#online-multiplayer-netplay).
