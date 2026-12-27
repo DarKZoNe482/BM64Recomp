@@ -187,6 +187,44 @@ HOOKS += [
     ("func_8027D398", 0x8027D3A0, call_with_result("level_block_item", "", "if (r) goto L_8027D764;")),
 ]
 
+# Extra stages in Stage Select (include/level_editor.h select_*): its stage number (the battle config's + 0xA0) runs on
+# past the game's own stages. Its tables (preview models, their places, names) have 10 entries: an extra stage uses
+# its base stage's, with a name of its own. Three copies of the code show a stage: on entry, a step left, a step right.
+STAGE_SELECT = "func_ovl3_3_8004386C"
+HOOKS += [
+    (STAGE_SELECT, 0x80045864, "{ void recomp_stage_select_entered(uint8_t* rdram); recomp_stage_select_entered(rdram); }"),
+    # A (the battle overlay is 0x90 + the config's stage) and B.
+    (STAGE_SELECT, 0x80046200, "{ void recomp_stage_select_left(uint8_t* rdram); recomp_stage_select_left(rdram); }"),
+    (STAGE_SELECT, 0x80046298, "{ void recomp_stage_select_left(uint8_t* rdram); recomp_stage_select_left(rdram); }"),
+]
+# The stage number is in this register, about to become a table index.
+HOOKS += [(STAGE_SELECT, vram, "{ int32_t recomp_stage_select_base(uint8_t* rdram, int32_t stage); "
+           f"ctx->r{reg} = (gpr)recomp_stage_select_base(rdram, (int32_t)ctx->r{reg}); }}") for vram, reg in [
+    (0x80045884, 15), (0x800458BC, 14), (0x8004594C, 14), (0x80045A28, 14), (0x80045A58, 15),
+    (0x80045C5C, 24), (0x80045C94, 15), (0x80045D24, 15), (0x80045DF8, 15), (0x80045E28, 24),
+    (0x80045F8C, 24), (0x80045FC4, 15), (0x80046054, 15), (0x80046130, 15), (0x8004615C, 24),
+]]
+# a0 = r4 was just read from the table of names.
+HOOKS += [(STAGE_SELECT, vram, "{ int32_t recomp_stage_select_name(uint8_t* rdram, int32_t name); "
+           "ctx->r4 = (gpr)recomp_stage_select_name(rdram, (int32_t)ctx->r4); }") for vram in [
+    0x80045A3C, 0x80045A64, 0x80045E0C, 0x80045E34, 0x80046144, 0x8004616C,
+]]
+# The preview of a level: before the preview's object is made (a0 = r4: its model file) the stage's grid file is loaded
+# too, the object then gets a copy of the model with the level's shape, and once placed (s6 = r22 points to it) it is
+# made to fit. func_8026CE28 loads a file, func_8026CCBC gives it up, func_8026D518 makes an object of a model file.
+HOOKS += [(STAGE_SELECT, vram, "{ int32_t recomp_stage_preview_grid(uint8_t* rdram); "
+           "void recomp_stage_preview_loaded(uint8_t* rdram, int32_t grid_file); "
+           "gpr a0 = ctx->r4, a1 = ctx->r5; int32_t file = recomp_stage_preview_grid(rdram); "
+           "if (file >= 0) { ctx->r4 = (gpr)file; func_8026CE28(rdram, ctx); recomp_stage_preview_loaded(rdram, (int32_t)ctx->r2); "
+           "ctx->r4 = (gpr)file; func_8026CCBC(rdram, ctx); } "
+           "ctx->r4 = a0; ctx->r5 = a1; }") for vram in [0x80045890, 0x80045C68, 0x80045F98]]
+HOOKS += [(STAGE_SELECT, vram, "{ void recomp_stage_preview_fit(uint8_t* rdram, int32_t object); "
+           "recomp_stage_preview_fit(rdram, MEM_W(0, ctx->r22)); }") for vram in [0x8004593C, 0x80045D14, 0x80046044]]
+HOOKS += [
+    ("func_8026D518", 0x8026D554, "{ int32_t recomp_stage_preview_model(uint8_t* rdram, int32_t model); "
+     "ctx->r4 = (gpr)recomp_stage_preview_model(rdram, (int32_t)ctx->r4); }"),
+]
+
 # Player Select, page 2 (patches/eightslots.c): after a page turn, each column's custom bomber is redone by
 # the menu's func_ovl3_3_8004368C (s2 = r18: the column's model, s1 = r17: custom parts or 0), as on entry.
 MENU_REFRESH = (

@@ -79,6 +79,25 @@
 #define LEVEL_MAX_LOOKS 2048
 #define LOOK_PACK(x, z, fx, fz) ((unsigned)(x) | (unsigned)(z) << 8 | (unsigned)(fx) << 16 | (unsigned)(fz) << 24)
 
+// Extra stages: levels the game offers after its own stages in Stage Select, played on their base stage. The frontend
+// writes the table (count and entries); Stage Select's hooks (src/game/level_editor.cpp) write the rest and copy the
+// chosen level's record to EXTRA_RECORD, so one record is in RDRAM whatever the number of extra stages.
+#define EXTRA_TABLE 0x80708000u
+#define ET_COUNT 0       // extra stages
+#define ET_PLAYING 1     // 1 + the extra stage chosen last, 0 for one of the game's own stages
+#define ET_LAST_OWN 2    // the last of the game's own stages in this Stage Select (5, 7 or 9)
+#define ET_ENTRIES 4     // entries of EE_WORDS: the base stage, then the name in the game's font codes, 0 at its end
+#define EE_STAGE 0
+#define EE_NAME 1
+#define EE_WORDS 8
+#define EXTRA_NAME_MAX 20
+#define EXTRA_MAX 32
+#define EXTRA_RECORD 0x80768000u // a LevelRecord
+#define EXTRA_RECORD_SIZE 0x9000u
+// Netplay's host sends the level area, then this much for the extra stages.
+#define EXTRA_SHARED_SIZE 0x30000u
+#define LEVEL_SHARED_SIZE (LEVEL_AREA_SIZE + EXTRA_SHARED_SIZE)
+
 // Items in a soft block (the game's item numbers for func_8027B828).
 #define ITEM_FIRE 0
 #define ITEM_BOMB 1
@@ -115,7 +134,7 @@
 #define STAGE_MODEL_POINTER 0x800A7F54u // the loaded files' table, slot 2 (0x800A0E7C is not it after the menus)
 #define STAGE_MODEL_MAGIC 0x36340038u
 #define SHAPE_MAP 0x80760000u        // editor: [layer][z][x] shape kind + 1 (0: the stage's), 64 x 64 per layer
-#define SHAPE_MESH 0x80768000u       // the rebuilt display lists and their vertices
+#define SHAPE_MESH 0x80771000u       // the rebuilt display lists and their vertices
 #define SHAPE_MESH_END 0x80800000u
 
 #endif

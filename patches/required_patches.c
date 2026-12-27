@@ -5,6 +5,7 @@
 #include "PR/sched.h"
 #include "ultra_extensions.h"
 #include "cheats.h"
+#include "input.h"
 
 #define ENABLE_WIDESCREEN_ASPECT_CHANGES
 
@@ -1387,6 +1388,7 @@ RECOMP_PATCH void *func_8026CE28(s32 fileID) {
         func_80292BD0(sp24, D_800A7F30[id].unk4, size);
         func_80226368(sp24);
         eightslots_after_file_load(fileID, D_800A7F30[id].unk4);
+        recomp_file_loaded((void*)D_800A7F30[id].unk4, size);
     }
     D_800A7F30[id].unkC++;
 

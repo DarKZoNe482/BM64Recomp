@@ -69,7 +69,10 @@ def top(ch):
     return 0
 
 
-def build(name, stage, rows, rules, out):
+def build(name, stage, rows, rules, out, tall=None, sources=None):
+    """tall: the outer wall's layers, for a map whose raised floors do not touch it. sources: map character -> the stage's
+    column (x, z) it is drawn like; "floor" for all floor on the bottom layer."""
+    sources = sources or {}
     grid = load_grid(stage)
     layers = max(l for l, _ in grid) + 1
     depth = max(z for _, z in grid) + 1
@@ -79,7 +82,7 @@ def build(name, stage, rows, rules, out):
 
     w, d = len(rows[0]), len(rows)
     assert all(len(r) == w for r in rows), f"{name}: rows of different length"
-    tall = 3 if any("T" in r for r in rows) else 2  # the outer wall stays above everything one can climb
+    tall = tall or (3 if any("T" in r for r in rows) else 2)  # the outer wall stays above everything one can climb
     assert tall + 1 <= layers, f"{name}: stage {stage} has {layers} layers, needs {tall + 1}"
     # The stage's own arena: where the looks come from, and the centre the new one is put on.
     walls = [(x, z) for z in range(depth) for x in range(width) if kind(x, 0, z) == 0xF]
@@ -123,7 +126,8 @@ def build(name, stage, rows, rules, out):
                 used = max([l + 1 for l, k in enumerate(want_full) if k] + [l + 1 for l, k in enumerate(have) if k] + [1])
                 shape.append([x, z, "".join("." if k == 0 else "%X" % k for k in want_full[:used])])
             if want:
-                src = wall_src if ch in "#XWQOPT" else floor_src
+                src = wall_src if ch in "#XWQOPT" else sources.get("floor", floor_src)
+                src = sources.get(ch, src)
                 if (x, z) != src:
                     looks.append([x, z, src[0], src[1]])
             if floor is not None:
@@ -213,7 +217,7 @@ def clear_starts(m, starts):
     w, d = len(m[0]), len(m)
     for (x, z), ch in starts.items():
         for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2), (1, 1), (-1, 1), (1, -1), (-1, -1)):
-            if 0 <= x + a < w and 0 <= z + b < d and m[z + b][x + a] not in "X ><v^WQOPT":
+            if 0 <= x + a < w and 0 <= z + b < d and m[z + b][x + a] not in "#X ><v^WQOPT":
                 m[z + b][x + a] = ","
         put(m, x, z, ch)
 

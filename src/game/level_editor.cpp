@@ -15,6 +15,7 @@
 #include "netplay.h"
 #include "restart.h"
 #include "zelda_config.h"
+#include "zelda_support.h"
 
 const char* const levels::stage_names[LEVEL_STAGES] = {
     "Stage 1", "Stage 2", "Stage 3 (Pyramid)", "Stage 4 (Greedy Trap)", "Stage 5",
@@ -54,6 +55,9 @@ struct State {
     std::vector<uint32_t> words;
     bool dirty = true;
     uint32_t revision = 0;
+    // Extra stages: a word count, then per stage EE_WORDS as in EXTRA_TABLE, its record's place in these words and
+    // its size (words), then the records.
+    std::vector<uint32_t> extras{ 0 };
     bool session = false;            // netplay: the session's data replaces the local levels
     std::vector<uint32_t> session_words;
     // Editor.
@@ -95,6 +99,50 @@ std::map<int, std::string> read_active() {
         if (index >= 0 && index < LEVEL_STAGES && file.is_string()) active[index] = file.get<std::string>();
     }
     return active;
+}
+
+std::vector<std::string> read_files(const nlohmann::json& json, const char* key) {
+    std::vector<std::string> files;
+    if (!json.is_object() || !json.contains(key) || !json[key].is_array()) return files;
+    for (const auto& file : json[key]) {
+        if (file.is_string()) files.push_back(file.get<std::string>());
+    }
+    return files;
+}
+
+// active.json: "<stage>": the level that replaces it, "extra": the extra stages in Stage Select's order,
+// "installed": the levels copied from the program's own once, so that a deleted one does not come back.
+void write_active(const std::map<int, std::string>& active, const std::vector<std::string>& extra,
+                  const std::vector<std::string>& installed) {
+    nlohmann::json json = nlohmann::json::object();
+    for (auto& [stage, name] : active) json[std::to_string(stage)] = name;
+    json["extra"] = extra;
+    json["installed"] = installed;
+    std::ofstream out(active_path());
+    out << json.dump(1);
+}
+
+// The program comes with levels (assets/levels): each is copied into the levels folder once, as an extra stage.
+void install_levels() {
+    std::error_code error;
+    std::vector<std::string> own;
+    for (const auto& entry : std::filesystem::directory_iterator(zelda64::get_asset_path("levels"), error)) {
+        if (entry.path().extension() == ".json") own.push_back(entry.path().filename().string());
+    }
+    std::sort(own.begin(), own.end());
+    nlohmann::json json = read_json(active_path());
+    std::vector<std::string> extra = read_files(json, "extra"), installed = read_files(json, "installed");
+    bool changed = false;
+    for (const std::string& file : own) {
+        if (std::find(installed.begin(), installed.end(), file) != installed.end()) continue;
+        std::filesystem::path to = levels::folder() / file;
+        if (!std::filesystem::exists(to, error) &&
+            !std::filesystem::copy_file(std::filesystem::path(zelda64::get_asset_path("levels")) / file, to, error)) continue;
+        installed.push_back(file);
+        if (std::find(extra.begin(), extra.end(), file) == extra.end()) extra.push_back(file);
+        changed = true;
+    }
+    if (changed) write_active(read_active(), extra, installed);
 }
 
 // Players 5 to 8 (players.json in the app folder): absent until Player Select chose them once.
@@ -210,9 +258,55 @@ std::vector<uint32_t> build_active() {
     return build(list, false);
 }
 
+// The game's font: digits from 0x10, letters from 0x1A and 0x3A, 0xF a space; it has no accents.
+void put_name(uint32_t* words, const std::string& name) {
+    int n = 0;
+    for (char c : name) {
+        if (n == EXTRA_NAME_MAX) break;
+        uint32_t code = c >= '0' && c <= '9' ? c - '0' + 0x10 : std::isalpha((unsigned char)c) ? c - 0x27 : c == ' ' ? 0xF : 0;
+        if (code == 0) continue;
+        words[n / 4] |= code << (24 - n % 4 * 8);
+        n++;
+    }
+}
+
+std::vector<uint32_t> build_extras() {
+    constexpr size_t ENTRY = EE_WORDS + 2;
+    std::vector<uint32_t> entries, records;
+    std::vector<levels::Level> loaded;
+    for (const std::string& file : read_files(read_json(active_path()), "extra")) {
+        levels::Level level;
+        if (loaded.size() < EXTRA_MAX && levels::load(file, level)) loaded.push_back(level);
+    }
+    uint32_t count = 0;
+    for (const levels::Level& level : loaded) {
+        std::vector<uint32_t> record;
+        append_record(record, level);
+        if (record.size() * 4 > EXTRA_RECORD_SIZE ||
+            (1 + loaded.size() * ENTRY + records.size() + record.size()) * 4 > EXTRA_SHARED_SIZE) {
+            printf("LEVEL no room for the extra stage %s\n", level.name.c_str());
+            continue;
+        }
+        uint32_t entry[ENTRY]{};
+        entry[EE_STAGE] = (uint32_t)level.stage;
+        put_name(entry + EE_NAME, level.name);
+        entry[EE_WORDS] = (uint32_t)records.size(); // from the first record, below from the start
+        entry[EE_WORDS + 1] = (uint32_t)record.size();
+        entries.insert(entries.end(), entry, entry + ENTRY);
+        records.insert(records.end(), record.begin(), record.end());
+        count++;
+    }
+    std::vector<uint32_t> words{ count };
+    words.insert(words.end(), entries.begin(), entries.end());
+    for (uint32_t i = 0; i < count; i++) words[1 + i * ENTRY + EE_WORDS] += 1 + count * (uint32_t)ENTRY;
+    words.insert(words.end(), records.begin(), records.end());
+    return words;
+}
+
 void init_locked() {
     if (s.initialized) return;
     s.initialized = true;
+    install_levels();
     const char* edit = std::getenv("BM64_LEVEL_EDIT");
     if (edit != nullptr && *edit != '\0' && levels::load(edit, s.level)) {
         s.editor = true;
@@ -220,6 +314,7 @@ void init_locked() {
         s.words = build({ &s.level }, true);
     } else {
         s.words = build_active();
+        s.extras = build_extras();
     }
     s.dirty = true;
 }
@@ -228,6 +323,20 @@ void rebuild_editor_locked() {
     s.words = build({ &s.level }, true);
     s.dirty = true;
     s.changed = true;
+}
+
+// After active.json changed: the game and a netplay host's clients get the new levels.
+void reload_active() {
+    {
+        std::lock_guard lock(s.mutex);
+        init_locked();
+        if (!s.editor && !s.session) {
+            s.words = build_active();
+            s.extras = build_extras();
+            s.dirty = true;
+        }
+    }
+    netplay::refresh_levels();
 }
 
 // RDRAM access: words are kept in host order at their address.
@@ -693,8 +802,13 @@ std::filesystem::path levels::folder() {
 }
 
 std::vector<levels::LevelFile> levels::list() {
+    {
+        std::lock_guard lock(s.mutex);
+        init_locked(); // the program's own levels are there
+    }
     std::vector<LevelFile> files;
     std::map<int, std::string> active = read_active();
+    std::vector<std::string> extra = read_files(read_json(active_path()), "extra");
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(folder(), error)) {
         if (!entry.is_regular_file() || entry.path().extension() != ".json" || entry.path().filename() == "active.json") continue;
@@ -702,7 +816,8 @@ std::vector<levels::LevelFile> levels::list() {
         std::string file = entry.path().filename().string();
         if (!load(file, level)) continue;
         auto it = active.find(level.stage);
-        files.push_back({ file, level.name, level.stage, it != active.end() && it->second == file });
+        files.push_back({ file, level.name, level.stage, it != active.end() && it->second == file,
+                          std::find(extra.begin(), extra.end(), file) != extra.end() });
     }
     std::sort(files.begin(), files.end(), [](const LevelFile& a, const LevelFile& b) {
         return a.stage != b.stage ? a.stage < b.stage : a.name < b.name;
@@ -828,6 +943,7 @@ std::string levels::new_file_name(const std::string& name) {
 
 bool levels::remove(const std::string& file) {
     set_active(file, false);
+    set_extra(file, false);
     std::error_code error;
     return std::filesystem::remove(folder() / file, error);
 }
@@ -841,27 +957,120 @@ void levels::set_active(const std::string& file, bool active) {
     } else if (current.count(level.stage) && current[level.stage] == file) {
         current.erase(level.stage);
     }
-    nlohmann::json json = nlohmann::json::object();
-    for (auto& [stage, name] : current) json[std::to_string(stage)] = name;
-    {
-        std::ofstream out(active_path());
-        out << json.dump(1);
+    nlohmann::json json = read_json(active_path());
+    write_active(current, read_files(json, "extra"), read_files(json, "installed"));
+    reload_active();
+}
+
+void levels::set_extra(const std::string& file, bool extra) {
+    nlohmann::json json = read_json(active_path());
+    std::vector<std::string> files = read_files(json, "extra");
+    auto it = std::find(files.begin(), files.end(), file);
+    if (extra == (it != files.end())) return;
+    if (extra) files.push_back(file);
+    else files.erase(it);
+    write_active(read_active(), files, read_files(json, "installed"));
+    reload_active();
+}
+
+void levels::select_opened(uint8_t* rdram, int32_t* last_stage) {
+    word(rdram, EXTRA_TABLE + ET_LAST_OWN * 4) = (uint32_t)*last_stage;
+    *last_stage += (int32_t)word(rdram, EXTRA_TABLE + ET_COUNT * 4);
+}
+
+namespace {
+constexpr uint32_t CONFIG_STAGE = 0x802AC660u + 0xA0u; // the battle config's stage
+
+// The extra stage a Stage Select number means (from 1), 0 for one of the game's own.
+uint32_t extra_of(uint8_t* rdram, int32_t stage) {
+    int32_t extra = stage - (int32_t)word(rdram, EXTRA_TABLE + ET_LAST_OWN * 4);
+    return extra > 0 && extra <= (int32_t)word(rdram, EXTRA_TABLE + ET_COUNT * 4) ? (uint32_t)extra : 0;
+}
+
+uint32_t extra_entry(uint32_t extra) {
+    return EXTRA_TABLE + (ET_ENTRIES + (extra - 1) * EE_WORDS) * 4;
+}
+}
+
+void levels::select_entered(uint8_t* rdram) {
+    uint32_t playing = word(rdram, EXTRA_TABLE + ET_PLAYING * 4);
+    if (playing != 0 && playing <= word(rdram, EXTRA_TABLE + ET_COUNT * 4) &&
+        word(rdram, extra_entry(playing) + EE_STAGE * 4) == word(rdram, CONFIG_STAGE)) {
+        word(rdram, CONFIG_STAGE) = word(rdram, EXTRA_TABLE + ET_LAST_OWN * 4) + playing;
     }
-    {
-        std::lock_guard lock(s.mutex);
-        init_locked();
-        if (!s.editor && !s.session) {
-            s.words = build_active();
-            s.dirty = true;
-        }
+}
+
+void levels::select_left(uint8_t* rdram) {
+    uint32_t extra = extra_of(rdram, (int32_t)word(rdram, CONFIG_STAGE));
+    word(rdram, EXTRA_TABLE + ET_PLAYING * 4) = extra;
+    if (extra == 0) return;
+    word(rdram, CONFIG_STAGE) = word(rdram, extra_entry(extra) + EE_STAGE * 4);
+    std::lock_guard lock(s.mutex);
+    size_t entry = 1 + (extra - 1) * (EE_WORDS + 2) + EE_WORDS;
+    if (entry + 1 >= s.extras.size()) return;
+    size_t at = s.extras[entry], size = s.extras[entry + 1];
+    if (size * 4 > EXTRA_RECORD_SIZE || at + size > s.extras.size()) return; // a broken session block
+    for (size_t i = 0; i < EXTRA_RECORD_SIZE / 4; i++) {
+        word(rdram, EXTRA_RECORD + (uint32_t)i * 4) = i < size ? s.extras[at + i] : 0;
     }
-    netplay::refresh_levels();
+}
+
+int32_t levels::select_base(uint8_t* rdram, int32_t stage) {
+    uint32_t extra = extra_of(rdram, stage);
+    return extra != 0 ? (int32_t)word(rdram, extra_entry(extra) + EE_STAGE * 4) : stage;
+}
+
+int32_t levels::select_name(uint8_t* rdram, int32_t name) {
+    uint32_t extra = extra_of(rdram, (int32_t)word(rdram, CONFIG_STAGE));
+    return extra != 0 ? (int32_t)(extra_entry(extra) + EE_NAME * 4) : name;
+}
+
+namespace {
+constexpr int32_t GRID_FILES = 0x219; // the ten stages' grids
+
+// The record of the level Stage Select shows now: an extra stage's, or the active level's on its stage.
+const uint32_t* shown_record(uint8_t* rdram, int32_t& stage, size_t& words) {
+    stage = (int32_t)word(rdram, CONFIG_STAGE);
+    uint32_t extra = extra_of(rdram, stage);
+    if (extra != 0) {
+        stage = (int32_t)word(rdram, extra_entry(extra) + EE_STAGE * 4);
+        size_t entry = 1 + (extra - 1) * (EE_WORDS + 2) + EE_WORDS;
+        if (stage < 0 || stage >= LEVEL_STAGES || entry + 1 >= s.extras.size()) return nullptr;
+        size_t at = s.extras[entry];
+        words = s.extras[entry + 1];
+        return at + words <= s.extras.size() ? s.extras.data() + at : nullptr;
+    }
+    if (stage < 0 || stage >= LEVEL_STAGES || s.words.size() < LH_WORDS || s.words[LH_MAGIC] != LEVEL_MAGIC) return nullptr;
+    size_t at = s.words[LH_OFFSETS + stage] / 4;
+    if (at == 0 || at >= s.words.size()) return nullptr;
+    words = s.words.size() - at;
+    return s.words.data() + at;
+}
+}
+
+int32_t levels::preview_grid(uint8_t* rdram) {
+    std::lock_guard lock(s.mutex);
+    int32_t stage;
+    size_t words;
+    if (shown_record(rdram, stage, words) != nullptr) return GRID_FILES + stage;
+    begin_preview(rdram, 0, 0, nullptr, 0);
+    return -1;
+}
+
+void levels::preview_loaded(uint8_t* rdram, uint32_t grid_file) {
+    std::lock_guard lock(s.mutex);
+    int32_t stage;
+    size_t words;
+    const uint32_t* record = shown_record(rdram, stage, words);
+    if (record != nullptr) begin_preview(rdram, grid_file, stage, record, words);
 }
 
 std::vector<uint8_t> levels::session_data() {
     std::vector<uint32_t> words = build_active();
-    std::vector<uint8_t> bytes(LEVEL_AREA_SIZE, 0);
+    std::vector<uint32_t> extras = build_extras();
+    std::vector<uint8_t> bytes(LEVEL_SHARED_SIZE, 0);
     std::memcpy(bytes.data(), words.data(), std::min<size_t>(words.size() * 4, LEVEL_AREA_SIZE));
+    std::memcpy(bytes.data() + LEVEL_AREA_SIZE, extras.data(), std::min<size_t>(extras.size() * 4, EXTRA_SHARED_SIZE));
     return bytes;
 }
 
@@ -872,6 +1081,10 @@ void levels::set_session_data(const uint8_t* data, size_t size) {
     s.session_words.assign(LEVEL_AREA_SIZE / 4, 0);
     std::memcpy(s.session_words.data(), data, std::min<size_t>(size, LEVEL_AREA_SIZE));
     s.words = s.session_words;
+    s.extras.assign(EXTRA_SHARED_SIZE / 4, 0);
+    if (size > LEVEL_AREA_SIZE) {
+        std::memcpy(s.extras.data(), data + LEVEL_AREA_SIZE, std::min<size_t>(size - LEVEL_AREA_SIZE, EXTRA_SHARED_SIZE));
+    }
     s.dirty = true;
 }
 
@@ -898,6 +1111,16 @@ void levels::game_frame(uint8_t* rdram) {
         words.resize(LEVEL_AREA_SIZE / 4, 0);
         if (words[LH_MAGIC] == LEVEL_MAGIC) words[LH_REVISION] = ++s.revision;
         for (size_t i = 0; i < words.size(); i++) word(rdram, LEVEL_AREA + (uint32_t)i * 4) = words[i];
+        uint32_t count = std::min<uint32_t>(s.extras[0], EXTRA_MAX);
+        if (1 + count * (EE_WORDS + 2) > s.extras.size()) count = 0;
+        word(rdram, EXTRA_TABLE + ET_COUNT * 4) = count;
+        for (uint32_t i = 0; i < count; i++) {
+            for (uint32_t w = 0; w < EE_WORDS; w++) {
+                uint32_t value = s.extras[1 + i * (EE_WORDS + 2) + w];
+                if (w == EE_STAGE && value >= LEVEL_STAGES) value = 0;
+                word(rdram, extra_entry(i + 1) + w * 4) = value;
+            }
+        }
     }
     if (!s.editor) return;
     word(rdram, LEVEL_AREA + LH_CURSOR * 4) = s.cursor;

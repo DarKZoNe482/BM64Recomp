@@ -66,7 +66,7 @@ namespace {
 using clock_type = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-constexpr uint32_t PROTOCOL = 5; // 3: 8 cheats, 4: hole punching, pings, 5: quick start
+constexpr uint32_t PROTOCOL = 6; // 3: 8 cheats, 4: hole punching, pings, 5: quick start, 6: extra stages
 constexpr uint32_t MAGIC = 0x4E384D42;       // "BM8N"
 constexpr uint32_t RELAY_MAGIC = 0x52384D42; // "BM8R"
 constexpr int MAX = netplay::max_players;
@@ -82,7 +82,7 @@ constexpr uint32_t HASHES_PER_PACKET = 256;
 constexpr uint32_t SAVE_SIZE = 0x20000; // SaveType::AllowAll
 constexpr uint32_t SAVE_CHUNKS = SAVE_SIZE / CHUNK;
 // The host sends its save and its custom levels (include/level_editor.h) as one block.
-constexpr uint32_t SHARED_SIZE = SAVE_SIZE + LEVEL_AREA_SIZE;
+constexpr uint32_t SHARED_SIZE = SAVE_SIZE + LEVEL_SHARED_SIZE;
 constexpr uint32_t SHARED_CHUNKS = SHARED_SIZE / CHUNK;
 constexpr auto PEER_TIMEOUT = 10s;
 constexpr int NAME_LEN = 24;
@@ -855,7 +855,7 @@ void client_receive(const uint8_t* data, size_t size) {
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         file.write((const char*)g.save.data(), SAVE_SIZE);
         file.close();
-        levels::set_session_data(g.save.data() + SAVE_SIZE, LEVEL_AREA_SIZE);
+        levels::set_session_data(g.save.data() + SAVE_SIZE, LEVEL_SHARED_SIZE);
         g.phase = netplay::Phase::InGame;
         g.in_game = true;
         start_game();
@@ -1334,7 +1334,7 @@ bool start_locked() {
     g.cheats[7] = (int8_t)zelda64::get_unlock_all_stages();
     g.cheats[8] = (int8_t)(zelda64::get_quick_start_battle_mode() == zelda64::GenericOnOffOption::On);
     for (size_t i = 1; i < g.peers.size(); i++) host_send_start(g.peers[i]);
-    levels::set_session_data(g.save.data() + SAVE_SIZE, LEVEL_AREA_SIZE);
+    levels::set_session_data(g.save.data() + SAVE_SIZE, LEVEL_SHARED_SIZE);
     g.phase = netplay::Phase::InGame;
     g.in_game = true;
     start_game();
@@ -1572,7 +1572,7 @@ void netplay::refresh_levels() {
     if (g.role != Role::Host || g.phase != Phase::Lobby || g.save.size() != SHARED_SIZE) return;
     std::vector<uint8_t> level_data = levels::session_data();
     std::fill(g.save.begin() + SAVE_SIZE, g.save.end(), 0);
-    std::copy(level_data.begin(), level_data.begin() + std::min<size_t>(level_data.size(), LEVEL_AREA_SIZE), g.save.begin() + SAVE_SIZE);
+    std::copy(level_data.begin(), level_data.begin() + std::min<size_t>(level_data.size(), LEVEL_SHARED_SIZE), g.save.begin() + SAVE_SIZE);
     g.save_hash = XXH3_64bits(g.save.data(), g.save.size());
     for (size_t i = 1; i < g.peers.size(); i++) g.peers[i].ready = false;
 }

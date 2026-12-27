@@ -12,6 +12,9 @@
 // patches/level.c calls this (recomp_level_shape) after the blocks are set up and after every editor change, with
 // GRID_ORIGINAL holding the stage's own grid and EDITOR_INFO the layer heights. It only reads RDRAM the game wrote,
 // so every netplay PC builds the same.
+//
+// Stage Select's preview draws the same model files, so a level's preview (begin_preview) is built the same way, on a
+// copy of the model: the game's own copy stays as it is for the stage's own preview.
 #include "level_editor.h"
 
 #include <fstream>
@@ -48,8 +51,10 @@ constexpr float HALF = 50.0f;        // half a tile
 constexpr float FOUNDATION = 200.0f; // how far the sides of a hole go down below the lowest layer
 
 struct Grid {
-    uint32_t base;
-    int layers, w, d;
+    uint32_t base = 0;
+    int layers = 0, w = 0, d = 0;
+    std::vector<uint8_t> kinds; // a preview's grid, which is not in RDRAM: [layer][z][x]
+    Grid() = default;
     explicit Grid(uint32_t address) : base(address) {
         layers = std::min<int>(rd8(address), 8);
         w = (int)rd32(address + 4) * 8;
@@ -57,6 +62,7 @@ struct Grid {
     }
     int kind(int x, int l, int z) const {
         if (x < 0 || z < 0 || x >= w || z >= d || l < 0 || l >= layers) return 0;
+        if (!kinds.empty()) return kinds[(l * d + z) * w + x];
         uint32_t chunk = (uint32_t)((z >> 3) * (w / 8) + (x >> 3));
         return rd16(base + l * GRID_LAYER_SIZE + chunk * 0x82 + 0x14 + ((z & 7) * 8 + (x & 7)) * 2) & 0xF;
     }
@@ -264,9 +270,16 @@ struct Builder {
     std::map<std::pair<int, int>, std::vector<Poly>> extra; // (list, command) -> polygons drawn after it
     std::map<std::pair<int, int>, int> anchors;               // (list, state) -> the command of its last triangle
     size_t faces = 0;
+    std::vector<uint32_t> patched; // the lists that branch to the new ones
     std::map<std::pair<int, int>, int> used; // (list, state) -> faces drawn with it (diagnostics)
 
+    uint32_t model = 0;
+    uint32_t mesh = SHAPE_MESH, mesh_end = SHAPE_MESH_END; // where the new lists and vertices go
+    uint32_t list_room = 0x20000;                          // of that, kept for the lists
+    bool material_light = false; // the menu's lights are colored by direction: faces are lit as their material is
+
     Builder() : grid(GRID_ADDRESS), original(GRID_ORIGINAL) {}
+    Builder(const Grid& changed, const Grid& own) : grid(changed), original(own) {}
 
     float top_of_layer(int l) const { return l + 1 < grid.layers ? h[l + 1] : h[l] + 100.0f; }
 
@@ -298,8 +311,30 @@ struct Builder {
         return h[l] + f * (top_of_layer(l) - h[l]);
     }
 
+    void read_list(uint32_t address) {
+        DisplayList list;
+        list.address = address;
+        for (uint32_t a = address; a < address + 0x10000; a += 8) {
+            list.words.push_back(rd32(a));
+            list.words.push_back(rd32(a + 4));
+            if ((rd32(a) >> 24) == 0xB8) break;
+        }
+        lists.push_back(std::move(list));
+    }
+
+    // A model with no list of ours in it.
+    bool read_fresh_lists(uint32_t address) {
+        model = address;
+        uint32_t count = rd32(model + 4);
+        for (uint32_t i = 0; i < count && i < 64; i++) {
+            uint32_t entry = model + 12 + i * 12;
+            if (rd32(entry) == 0) read_list(model + rd32(entry + 8));
+        }
+        return !lists.empty();
+    }
+
     bool read_lists() {
-        uint32_t model = rd32(STAGE_MODEL_POINTER);
+        model = rd32(STAGE_MODEL_POINTER);
         if ((model >> 24) != 0x80 || rd32(model) != STAGE_MODEL_MAGIC) return false;
         if (saved.model != model) {
             saved = Saved();
@@ -322,14 +357,7 @@ struct Builder {
             } else {
                 saved.first[address] = { w0, w1 };
             }
-            DisplayList list;
-            list.address = address;
-            for (uint32_t a = address; a < address + 0x10000; a += 8) {
-                list.words.push_back(rd32(a));
-                list.words.push_back(rd32(a + 4));
-                if ((rd32(a) >> 24) == 0xB8) break;
-            }
-            lists.push_back(std::move(list));
+            read_list(address);
         }
         return !lists.empty();
     }
@@ -337,7 +365,6 @@ struct Builder {
     // Walks a list: its triangles, their render states and what the vertex cache holds after each command.
     void parse(int index) {
         DisplayList& list = lists[index];
-        uint32_t model = saved.model;
         std::array<V, 32> cache{};
         std::array<int, 32> loaded_by;
         loaded_by.fill(-1);
@@ -560,7 +587,7 @@ struct Builder {
         }
         Mapping map = solve(a, b, s, t, n);
         // A face facing the material's way takes its vertex normals (the stage's soft shading), others their own.
-        bool own_normals = m->nx * nx + m->ny * ny + m->nz * nz < 0.95f;
+        bool own_normals = !material_light && m->nx * nx + m->ny * ny + m->nz * nz < 0.95f;
         if (!map.ok) return;
         bool face_x = std::fabs(nx) > std::fabs(nz);
         // Order the corners so the face is a front face (the diagonals' cross product: one corner pair may meet).
@@ -679,9 +706,17 @@ struct Builder {
         }
     }
 
-    // Writes the vertices and the new lists to SHAPE_MESH and points the original lists there.
+    void build() {
+        for (size_t i = 0; i < lists.size(); i++) parse((int)i);
+        classify();
+        clip();
+        build_faces();
+        emit();
+    }
+
+    // Writes the vertices and the new lists to the mesh memory and points the original lists there.
     void emit() {
-        uint32_t at = SHAPE_MESH;
+        uint32_t at = mesh;
         // Per (list, command): vertex loads of up to 32 vertices, each with its triangles.
         struct Batch {
             uint32_t address;
@@ -694,7 +729,7 @@ struct Builder {
             std::vector<Batch>& list = batches[key];
             for (const Poly& p : polys) {
                 if (p.size() < 3 || p.size() > 32) continue;
-                if (at + p.size() * 16 > SHAPE_MESH_END - 0x20000) { full = true; break; } // room for the lists
+                if (at + p.size() * 16 > mesh_end - list_room) { full = true; break; } // room for the lists
                 if (list.empty() || list.back().count + p.size() > 32) list.push_back({ at, 0, {} });
                 Batch& b = list.back();
                 for (size_t i = 1; i + 1 < p.size(); i++) {
@@ -760,7 +795,7 @@ struct Builder {
                 }
             }
             at = (at + 7) & ~7u;
-            if (at + out.size() * 4 > SHAPE_MESH_END) {
+            if (at + out.size() * 4 > mesh_end) {
                 printf("LEVEL shape: no room for list %08X\n", list.address);
                 continue;
             }
@@ -771,11 +806,11 @@ struct Builder {
             }
             wr32(list.address, 0x06010000); // branch to the copy
             wr32(list.address + 4, start);
-            saved.patched.push_back(list.address);
+            patched.push_back(list.address);
         }
         printf("LEVEL shape: model %08X, %zu lists, %zu triangles, offset %.0f,%.0f,%.0f, %zu changed tiles, %d triangles cut, "
-               "%zu faces added, %u bytes\n", saved.model, lists.size(), tris.size(), offset[0], offset[1], offset[2],
-               region.size(), hidden, faces, at - SHAPE_MESH);
+               "%zu faces added, %u bytes\n", model, lists.size(), tris.size(), offset[0], offset[1], offset[2],
+               region.size(), hidden, faces, at - mesh);
         fflush(stdout);
     }
 };
@@ -804,12 +839,22 @@ void levels::build_shape(uint8_t* rdram) {
     }
     // The level's looks (include/level_layout.h): the record of the stage being played.
     uint32_t stage = rd32(0x802AC660 + 0xA0); // the battle config's stage
-    if (rd32(LEVEL_AREA) == LEVEL_MAGIC && stage < LEVEL_STAGES && rd32(LEVEL_AREA + (LH_OFFSETS + stage) * 4) != 0 &&
-        (rd32(LEVEL_AREA + LH_EDITOR * 4) == 0 || rd32(LEVEL_AREA + LH_EDIT_STAGE * 4) == stage)) {
-        uint32_t rec = LEVEL_AREA + rd32(LEVEL_AREA + (LH_OFFSETS + stage) * 4);
+    uint32_t rec = 0, rec_end = 0; // the same choice as patches/level.c level_record
+    bool magic = rd32(LEVEL_AREA) == LEVEL_MAGIC, editor = magic && rd32(LEVEL_AREA + LH_EDITOR * 4) != 0;
+    uint32_t playing = rd32(EXTRA_TABLE + ET_PLAYING * 4);
+    if (playing != 0 && playing <= rd32(EXTRA_TABLE + ET_COUNT * 4) && !editor &&
+        rd32(EXTRA_TABLE + (ET_ENTRIES + (playing - 1) * EE_WORDS + EE_STAGE) * 4) == stage) {
+        rec = EXTRA_RECORD;
+        rec_end = EXTRA_RECORD + EXTRA_RECORD_SIZE;
+    } else if (magic && stage < LEVEL_STAGES && rd32(LEVEL_AREA + (LH_OFFSETS + stage) * 4) != 0 &&
+               (!editor || rd32(LEVEL_AREA + LH_EDIT_STAGE * 4) == stage)) {
+        rec = LEVEL_AREA + rd32(LEVEL_AREA + (LH_OFFSETS + stage) * 4);
+        rec_end = LEVEL_AREA + LEVEL_AREA_SIZE;
+    }
+    if (rec != 0) {
         uint32_t at = rec + (LR_DATA + rd32(rec + LR_TILE_COUNT * 4) + rd32(rec + LR_ITEM_COUNT * 4) + rd32(rec + LR_SHAPE_COUNT * 4)) * 4;
         uint32_t count = std::min<uint32_t>(rd32(rec + LR_LOOK_COUNT * 4), LEVEL_MAX_LOOKS);
-        for (uint32_t i = 0; i < count && at + i * 4 < LEVEL_AREA + LEVEL_AREA_SIZE; i++) {
+        for (uint32_t i = 0; i < count && at + i * 4 < rec_end; i++) {
             uint32_t w = rd32(at + i * 4);
             int x = (int)(w & 0xFF), z = (int)((w >> 8) & 0xFF), fx = (int)((w >> 16) & 0xFF), fz = (int)(w >> 24);
             if (x >= b.grid.w || z >= b.grid.d) continue;
@@ -818,11 +863,8 @@ void levels::build_shape(uint8_t* rdram) {
         }
     }
     if (b.region.empty()) return; // the stage's own model
-    for (size_t i = 0; i < b.lists.size(); i++) b.parse((int)i);
-    b.classify();
-    b.clip();
-    b.build_faces();
-    b.emit();
+    b.build();
+    saved.patched = b.patched;
     // BM64_SHAPE_DEBUG: a line per build in levels/shape_debug.txt, and RAM 120 polls after the first builds.
     if (std::getenv("BM64_SHAPE_DEBUG") != nullptr) {
         std::ofstream log(levels::folder() / "shape_debug.txt", std::ios::app);
@@ -863,4 +905,168 @@ void levels::shape_frame(uint8_t* rdram) {
     instance_offset(model, now);
     for (int k = 0; k < 3; k++) again = again || std::fabs(now[k] - saved.offset[k]) > 0.5f;
     if (again) build_shape(rdram);
+}
+
+// Stage Select's preview of a level.
+namespace {
+std::map<uint32_t, uint32_t> file_sizes; // where the game loaded a file -> its size
+
+struct Preview {
+    bool pending = false; // the next model instance made is this preview's
+    Grid own, changed;
+    float heights[8]{};
+    std::map<uint32_t, uint32_t> looks;
+    int slot = 0;
+} preview;
+int preview_stage = 0;
+
+// Memory for a preview's model and mesh. Nothing of it is used outside battles, and a battle writes what it needs
+// there first (EDITOR_INFO's own words are left out). Two parts take turns: the last frame of the preview before may
+// still be drawn while the next one is built.
+constexpr uint32_t PREVIEW_SLOTS[2][2] = { { SHAPE_MESH, SHAPE_MESH_END }, { EDITOR_INFO + 0x1000, EXTRA_RECORD } };
+
+// Where the stages' models are placed (the others at 0): some are centered on 0.
+void model_offset(int stage, float* out) {
+    out[0] = stage == 1 ? 2350.0f : stage == 4 ? 2300.0f : 0.0f;
+    out[1] = stage == 4 ? -118.0f : 0.0f;
+    out[2] = stage == 1 ? 1550.0f : stage == 4 ? 1500.0f : 0.0f;
+}
+
+// A stage's grid file, as func_8026FC08 reads it: layers, the first tile (x, layer, z) and a byte for the ground, then
+// per layer its chunks across and deep, its height in tiles, and each chunk's place and 8 x 8 tiles.
+bool read_grid_file(uint32_t file, Grid& grid, float* heights) {
+    int count = rd8(file), x0 = rd8(file + 1), l0 = rd8(file + 2), z0 = rd8(file + 3);
+    if (count == 0 || count > 8) return false;
+    int across = 0, deep = 0;
+    uint32_t at = file + 5;
+    for (int l = 0; l < count; l++) {
+        int w = rd8(at), d = rd8(at + 1);
+        across = std::max(across, w + (x0 + 7) / 8);
+        deep = std::max(deep, d + (z0 + 7) / 8);
+        at += 3 + w * d * 0x82;
+    }
+    if (across > 8 || deep > 8) return false;
+    grid = Grid();
+    grid.layers = count;
+    grid.w = across * 8;
+    grid.d = deep * 8;
+    grid.kinds.assign((size_t)(grid.layers * grid.w * grid.d), 0);
+    at = file + 5;
+    float height = 0;
+    for (int l = 0; l < count; l++) {
+        int chunks = rd8(at) * rd8(at + 1);
+        heights[l] = height;
+        height += rd8(at + 2) * 100.0f;
+        at += 3;
+        for (int c = 0; c < chunks; c++, at += 0x82) {
+            for (int i = 0; i < 64; i++) {
+                int x = rd8(at) * 8 + x0 + (i & 7), z = rd8(at + 1) * 8 + z0 + (i >> 3), layer = l0 + l;
+                if (x >= grid.w || z >= grid.d || layer >= count) continue;
+                grid.kinds[(layer * grid.d + z) * grid.w + x] = rd8(at + 3 + i * 2) & 0xF;
+            }
+        }
+    }
+    return true;
+}
+
+// The floor's middle and size in tiles, as patches/level.c floor_extent.
+bool floor_extent(const Grid& grid, float* middle, int* size) {
+    int x0 = 999, x1 = -1, z0 = 999, z1 = -1;
+    for (int l = 0; l < grid.layers; l++) for (int z = 0; z < grid.d; z++) for (int x = 0; x < grid.w; x++) {
+        if (grid.kind(x, l, z) != SHAPE_FLOOR) continue;
+        x0 = std::min(x0, x); x1 = std::max(x1, x);
+        z0 = std::min(z0, z); z1 = std::max(z1, z);
+    }
+    middle[0] = (x0 + x1) * HALF;
+    middle[1] = (z0 + z1) * HALF;
+    size[0] = x1 - x0 + 1;
+    size[1] = z1 - z0 + 1;
+    return x1 >= 0;
+}
+} // namespace
+
+void levels::file_loaded(uint32_t address, uint32_t size) {
+    file_sizes[address] = size;
+}
+
+void levels::begin_preview(uint8_t* rdram, uint32_t grid_file, int stage, const uint32_t* record, size_t words) {
+    R = rdram;
+    preview.pending = false;
+    preview.looks.clear();
+    preview.changed = Grid();
+    if ((grid_file >> 24) != 0x80 || words < LR_DATA || !read_grid_file(grid_file, preview.own, preview.heights)) return;
+    size_t tiles = record[LR_TILE_COUNT], items = record[LR_ITEM_COUNT], shapes = record[LR_SHAPE_COUNT], looks = record[LR_LOOK_COUNT];
+    if (tiles > words || items > words || shapes > words || looks > words || LR_DATA + tiles + items + shapes + looks > words) return;
+    Grid& grid = preview.changed = preview.own;
+    auto set = [&](uint32_t w, int kind, bool on_floor) {
+        int x = LEVEL_X(w), l = LEVEL_LAYER(w), z = LEVEL_Z(w);
+        if (x >= grid.w || l >= grid.layers || z >= grid.d) return;
+        uint8_t& at = grid.kinds[(l * grid.d + z) * grid.w + x];
+        if (!on_floor || at == SHAPE_FLOOR) at = (uint8_t)kind;
+    };
+    const uint32_t* at = record + LR_DATA + tiles + items;
+    for (size_t i = 0; i < shapes; i++) set(at[i], LEVEL_VALUE(at[i]), false);
+    // Hard blocks are part of the arena: drawn as walls here (a battle makes objects of them).
+    for (size_t i = 0; i < tiles; i++) {
+        if (LEVEL_VALUE(record[LR_DATA + i]) == TILE_HARD) set(record[LR_DATA + i], SHAPE_SOLID, true);
+    }
+    at += shapes;
+    for (size_t i = 0; i < looks; i++) {
+        int x = at[i] & 0xFF, z = (at[i] >> 8) & 0xFF;
+        if (x < grid.w && z < grid.d) preview.looks[tile_key(x, z)] = tile_key((at[i] >> 16) & 0xFF, at[i] >> 24);
+    }
+    preview_stage = stage;
+    preview.pending = true;
+}
+
+uint32_t levels::preview_model(uint8_t* rdram, uint32_t model) {
+    if (!preview.pending) return model;
+    preview.pending = false;
+    R = rdram;
+    auto size = file_sizes.find(model);
+    if (size == file_sizes.end() || (model >> 24) != 0x80 || rd32(model) != STAGE_MODEL_MAGIC) return model;
+    preview.slot ^= 1;
+    uint32_t start = PREVIEW_SLOTS[preview.slot][0], end = PREVIEW_SLOTS[preview.slot][1];
+    uint32_t bytes = (size->second + 15) & ~15u;
+    if (bytes > 0x10000) return model;
+    std::memcpy(rdram + (start & 0x7FFFFF), rdram + (model & 0x7FFFFF), bytes);
+    Builder b(preview.changed, preview.own);
+    b.mesh = start + bytes;
+    b.mesh_end = end;
+    b.list_room = 0x10000;
+    b.material_light = true;
+    model_offset(preview_stage, b.offset);
+    std::copy(preview.heights, preview.heights + 8, b.h);
+    b.looks = preview.looks;
+    for (auto& [column, from] : b.looks) b.region.insert(column);
+    for (int l = 0; l < b.grid.layers; l++) for (int z = 0; z < b.grid.d; z++) for (int x = 0; x < b.grid.w; x++) {
+        if (b.grid.kind(x, l, z) != b.original.kind(x, l, z)) b.region.insert(tile_key(x, z));
+    }
+    if (b.region.empty() || !b.read_fresh_lists(start)) return model;
+    b.build();
+    return start;
+}
+
+// A level whose floor reaches further than the stage's own is drawn smaller, around the same middle of the picture.
+void levels::fit_preview(uint8_t* rdram, uint32_t object) {
+    R = rdram;
+    float was[2], now[2];
+    int was_size[2], now_size[2];
+    if (preview.changed.kinds.empty() || (object >> 24) != 0x80) return;
+    if (!floor_extent(preview.own, was, was_size) || !floor_extent(preview.changed, now, now_size)) return;
+    float bigger = std::max((float)now_size[0] / was_size[0], (float)now_size[1] / was_size[1]);
+    if (bigger <= 1.05f) return;
+    constexpr uint32_t POSITION = 0x10, ANGLE = 0x1C, SCALE = 0x28;
+    float scale = rdf(object + SCALE), angle = rdf(object + ANGLE) * 3.14159265f / 180.0f;
+    float dx = scale * (was[0] - now[0] / bigger), dz = scale * (was[1] - now[1] / bigger);
+    const float move[3] = { dx, -dz * std::sin(angle), dz * std::cos(angle) };
+    auto write = [](uint32_t address, float value) {
+        uint32_t w;
+        std::memcpy(&w, &value, 4);
+        wr32(address, w);
+    };
+    for (int k = 0; k < 3; k++) {
+        write(object + POSITION + k * 4, rdf(object + POSITION + k * 4) + move[k]);
+        write(object + SCALE + k * 4, scale / bigger);
+    }
 }

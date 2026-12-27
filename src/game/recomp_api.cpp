@@ -208,6 +208,45 @@ extern "C" void recomp_unlock_all_stages(uint8_t* rdram, recomp_context* ctx) {
     if (netplay::cheat(7, static_cast<int>(zelda64::get_unlock_all_stages())) == static_cast<int>(zelda64::GenericOnOffOption::On)) {
         *(int32_t*)(rdram + ((uint32_t)(ctx->r29 + 0x104) - 0x80000000u)) = 9;
     }
+    levels::select_opened(rdram, (int32_t*)(rdram + ((uint32_t)(ctx->r29 + 0x104) - 0x80000000u)));
+}
+
+// Extra stages in Stage Select (gen_patches.py HOOKS, include/level_editor.h).
+extern "C" void recomp_stage_select_entered(uint8_t* rdram) {
+    levels::select_entered(rdram);
+}
+
+extern "C" void recomp_stage_select_left(uint8_t* rdram) {
+    levels::select_left(rdram);
+}
+
+extern "C" int32_t recomp_stage_select_base(uint8_t* rdram, int32_t stage) {
+    return levels::select_base(rdram, stage);
+}
+
+extern "C" int32_t recomp_stage_select_name(uint8_t* rdram, int32_t name) {
+    return levels::select_name(rdram, name);
+}
+
+// The preview (src/game/level_shape.cpp).
+extern "C" int32_t recomp_stage_preview_grid(uint8_t* rdram) {
+    return levels::preview_grid(rdram);
+}
+
+extern "C" void recomp_stage_preview_loaded(uint8_t* rdram, int32_t grid_file) {
+    levels::preview_loaded(rdram, (uint32_t)grid_file);
+}
+
+extern "C" int32_t recomp_stage_preview_model(uint8_t* rdram, int32_t model) {
+    return (int32_t)levels::preview_model(rdram, (uint32_t)model);
+}
+
+extern "C" void recomp_stage_preview_fit(uint8_t* rdram, int32_t object) {
+    levels::fit_preview(rdram, (uint32_t)object);
+}
+
+extern "C" void recomp_file_loaded(uint8_t* rdram, recomp_context* ctx) {
+    levels::file_loaded((uint32_t)_arg<0, PTR(void)>(rdram, ctx), _arg<1, u32>(rdram, ctx));
 }
 
 extern "C" void recomp_load_overlays(uint8_t * rdram, recomp_context * ctx) {

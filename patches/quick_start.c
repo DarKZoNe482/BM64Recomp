@@ -10,6 +10,10 @@ extern s32 D_802A2C70;
 #define OVL_LOGO_RETURN 0x1A
 #define OVL_BATTLE_MENU 0x23  // what the title menu's Battle leads to
 
+// The attract sequence's flags, set at boot; the title menu clears them. Left on, 0x80 stops the battle timer.
+#define GAME_FLAGS (*(volatile s32*)0x802AC5D0)
+#define ATTRACT_FLAGS 0x90
+
 static s32 quick_started;
 
 // Runs when the logo ends (pointer at 0x802A2CE4); the original goes on to the intro or, with D_802A2C70 set, to 0x1A.
@@ -18,6 +22,7 @@ RECOMP_PATCH void func_80296A34(void) {
         func_8023AE6C(OVL_LOGO_RETURN, 0x10, 4);
     } else if (!quick_started && recomp_get_quick_start_battle()) {
         quick_started = 1; // only at boot: a later pass shows the intro as usual
+        GAME_FLAGS &= ~ATTRACT_FLAGS;
         func_8023AE6C(OVL_BATTLE_MENU, 0x10, 0);
     } else {
         func_8023AE6C(OVL_INTRO, 0x10, 0);

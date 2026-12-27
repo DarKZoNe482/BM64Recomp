@@ -78,6 +78,8 @@ typedef struct SlotModel {
 typedef struct SlotActor {
     u8 pad[0x40];
     SlotModel* model;
+    u8 pad44[0x58 - 0x44];
+    f32 x, y, z;    // where it is; the model's place is a copy made every frame
 } SlotActor;
 typedef struct SlotPlayer {
     f32 spawn[3];
@@ -113,11 +115,24 @@ static void restore_rules(void) {
     sRulesSet = 0;
 }
 
+static s32 editing(void) {
+    return HEADER[LH_MAGIC] == LEVEL_MAGIC && HEADER[LH_EDITOR];
+}
+
 static volatile u32* level_record(void) {
-    if (HEADER[LH_MAGIC] != LEVEL_MAGIC || !(GAME_FLAGS & GAME_FLAG_BATTLE)) {
+    if (!(GAME_FLAGS & GAME_FLAG_BATTLE)) {
         return NULL;
     }
     s32 stage = BATTLE_STAGE;
+    volatile u32* extra = WORDS(EXTRA_TABLE);
+    u32 playing = extra[ET_PLAYING];
+    if (playing != 0 && playing <= extra[ET_COUNT] && !editing() &&
+        (s32)extra[ET_ENTRIES + (playing - 1) * EE_WORDS + EE_STAGE] == stage) {
+        return WORDS(EXTRA_RECORD); // an extra stage: before the level that replaces its base stage
+    }
+    if (HEADER[LH_MAGIC] != LEVEL_MAGIC) {
+        return NULL;
+    }
     if (stage < 0 || stage >= LEVEL_STAGES || HEADER[LH_OFFSETS + stage] == 0) {
         return NULL;
     }
@@ -125,10 +140,6 @@ static volatile u32* level_record(void) {
         return NULL;
     }
     return WORDS(LEVEL_AREA + HEADER[LH_OFFSETS + stage]);
-}
-
-static s32 editing(void) {
-    return HEADER[LH_MAGIC] == LEVEL_MAGIC && HEADER[LH_EDITOR];
 }
 
 static s32 grid_width(void) {
@@ -642,6 +653,62 @@ static void editor_start_battle(void) {
     func_8023AE6C(0x90 + stage, 0x10, 0);
 }
 
+// A column a bomber on this layer falls through: no floor, ramp or wall from there down.
+static s32 is_hole(s32 x, s32 layer, s32 z) {
+    if (x < 0 || z < 0 || x >= grid_width() || z >= grid_depth()) {
+        return 0;
+    }
+    for (s32 l = layer; l >= 0; l--) {
+        if ((func_8026D7D8(x, l, z) & TILE_KIND) != SHAPE_AIR) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Computer players now and then walk into a hole (the game's own stages have none in their way). On a stage a level
+// reshapes, one that stands on a floor stops short of a hole's edge. In the air (thrown, blown away) it can fall in.
+#define CONTROL_COMPUTER 2
+#define EDGE 30.0f // of the 50 from a tile's middle to its edge
+static void keep_computers_off_holes(void) {
+    if (!(GAME_FLAGS & GAME_FLAG_BATTLE) || !INFO[EI_SHAPED] || editing() || level_record() == NULL) {
+        return;
+    }
+    s32 layers = grid_layers();
+    for (s32 slot = 0; slot < 8; slot++) {
+        SlotPlayer* p = &g_Players[slot];
+        if (p->controlType != CONTROL_COMPUTER || p->actor == NULL || p->actor->model == NULL) {
+            continue;
+        }
+        SlotModel* m = p->actor->model;
+        s32 layer = -1;
+        for (s32 l = 0; l < layers; l++) {
+            f32 above = m->y - func_8026E2B0(l);
+            if (above > -5.0f && above < 5.0f) {
+                layer = l;
+            }
+        }
+        if (layer < 0 || m->x < 0.0f || m->z < 0.0f) {
+            continue;
+        }
+        s32 x = (s32)((m->x + 50.0f) / 100.0f), z = (s32)((m->z + 50.0f) / 100.0f);
+        if ((func_8026D7D8(x, layer, z) & TILE_KIND) != TILE_FLOOR) {
+            continue;
+        }
+        f32 dx = m->x - x * 100.0f, dz = m->z - z * 100.0f;
+        if (dx > EDGE && is_hole(x + 1, layer, z)) {
+            p->actor->x = m->x = x * 100.0f + EDGE;
+        } else if (dx < -EDGE && is_hole(x - 1, layer, z)) {
+            p->actor->x = m->x = x * 100.0f - EDGE;
+        }
+        if (dz > EDGE && is_hole(x, layer, z + 1)) {
+            p->actor->z = m->z = z * 100.0f + EDGE;
+        } else if (dz < -EDGE && is_hole(x, layer, z - 1)) {
+            p->actor->z = m->z = z * 100.0f - EDGE;
+        }
+    }
+}
+
 // Every frame, at the controller poll (patches/eightslots.c).
 void level_frame(void) {
     sFrames++;
@@ -649,6 +716,7 @@ void level_frame(void) {
     if (sRulesSet && !(GAME_FLAGS & GAME_FLAG_BATTLE)) {
         restore_rules();
     }
+    keep_computers_off_holes();
     if (!editing()) {
         return;
     }

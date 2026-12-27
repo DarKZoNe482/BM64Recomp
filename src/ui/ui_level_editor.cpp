@@ -18,6 +18,7 @@ struct LevelRow {
     std::string name;
     std::string stage;
     bool active = false;
+    bool extra = false;
 };
 
 struct ListModel {
@@ -34,7 +35,7 @@ recompui::ContextId list_context;
 void refresh_list() {
     list_model.rows.clear();
     for (const levels::LevelFile& file : levels::list()) {
-        list_model.rows.push_back({ file.file, file.name, levels::stage_names[file.stage], file.active });
+        list_model.rows.push_back({ file.file, file.name, levels::stage_names[file.stage], file.active, file.extra });
     }
     if (list_handle) {
         list_handle.DirtyVariable("lv_rows");
@@ -239,6 +240,7 @@ public:
             row.RegisterMember("name", &LevelRow::name);
             row.RegisterMember("stage", &LevelRow::stage);
             row.RegisterMember("active", &LevelRow::active);
+            row.RegisterMember("extra", &LevelRow::extra);
         }
         constructor.RegisterArray<std::vector<LevelRow>>();
         constructor.RegisterArray<std::vector<std::string>>();
@@ -259,6 +261,17 @@ public:
                 list_model.message = "Levels cannot be changed during a netplay session.";
             } else {
                 levels::set_active(list_model.rows[index].file, !list_model.rows[index].active);
+                list_model.message = "";
+            }
+            refresh_list();
+        });
+        constructor.BindEventCallback("lv_toggle_extra", [](Rml::DataModelHandle, Rml::Event&, const Rml::VariantList& inputs) {
+            size_t index = inputs.empty() ? 0 : inputs.at(0).Get<size_t>();
+            if (index >= list_model.rows.size()) return;
+            if (netplay::in_game()) {
+                list_model.message = "Levels cannot be changed during a netplay session.";
+            } else {
+                levels::set_extra(list_model.rows[index].file, !list_model.rows[index].extra);
                 list_model.message = "";
             }
             refresh_list();

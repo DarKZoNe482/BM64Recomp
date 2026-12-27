@@ -36,13 +36,14 @@
 		<div id="window" data-model="levels_model">
 			<div class="lv">
 				<div class="lv__title">Level Editor</div>
-				<div class="lv__hint">An active level replaces its stage: choose that stage in the game and the level is played. In netplay the host's active levels are used.</div>
+				<div class="lv__hint">Extra stage: the level comes after the game's own stages in Stage Select. Replaces stage: it is played when you choose the stage it is based on. In netplay the host's choice counts.</div>
 				<div class="lv__list">
 					<div class="lv__empty" data-if="lv_rows.size == 0">No levels yet. Create one below.</div>
 					<div class="lv__row" data-for="row, i : lv_rows">
 						<div class="lv__name">{{row.name}}</div>
 						<div class="lv__stage">{{row.stage}}</div>
-						<div class="lv__button" data-class-lv__button--on="row.active" data-event-click="lv_toggle(i)">{{row.active ? 'Active' : 'Inactive'}}</div>
+						<div class="lv__button" data-class-lv__button--on="row.extra" data-event-click="lv_toggle_extra(i)">Extra stage</div>
+						<div class="lv__button" data-class-lv__button--on="row.active" data-event-click="lv_toggle(i)">Replaces stage</div>
 						<div class="lv__button" data-event-click="lv_edit(i)">Edit</div>
 						<div class="lv__button" data-event-click="lv_delete(i)">Delete</div>
 					</div>

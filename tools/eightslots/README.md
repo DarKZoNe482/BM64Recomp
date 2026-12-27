@@ -198,6 +198,21 @@ The stage's shape (`src/game/level_shape.cpp`):
 - RAM dumps of the editor (a debug write of RDRAM after the stage is ready) were how this was found: the model's
   display lists are in the dump, a script walked them.
 
+Extra stages (`EXTRA_TABLE` in `include/level_layout.h`, `levels::select_*`):
+- Stage Select is one state of `func_ovl3_3_8004386C` (from 0x80045864). Its stage number is the battle config's + 0xA0,
+  its last stage is at sp + 0x104. Preview models (0x8004908C, second ones at 0x800490B4), their x (0x800490DC) and names
+  (0x80049194) are tables of 10. Hooks let the number run on past the last stage, turn it into the base stage before each
+  table index and swap the name.
+- When Stage Select is left, the config gets the base stage (the battle overlay is 0x90 + it), `ET_PLAYING` the extra
+  stage, and its record is copied to `EXTRA_RECORD`; `level_record` takes that before a level that replaces the stage.
+- Previews are the stages' own model files (0x201 and on), so a level's is built like the battle's mesh
+  (`levels::begin_preview`, `preview_model`, `fit_preview`): the hooks load the stage's grid file (0x219 + stage), and the
+  preview's object gets a copy of the model with the level's shape. The copies are at `PREVIEW_SLOTS` in turn; only one
+  preview exists at a time (the old one slides out before the next is made).
+- The game's font: digits from 0x10, letters are ASCII - 0x27, 0xF is a space.
+- Computer players walk into holes now and then, although `func_80251AC8` knows them (a tile of exactly 0x10). Why was not
+  found; `keep_computers_off_holes` stops them at the edge. A bomber's place is in its actor (+ 0x58), the model's is a copy.
+
 Tests: `run_battle_test.ps1` with a `levels` folder (and `levels/active.json`) in the test folder plays a level;
 `LOG_LEVEL_TILES` logs the tiles of the stage 0 test level; the game logs `LEVEL stage` and every `LEVEL item` it drops.
 `BM64_LEVEL_EDIT=<file>` with `BM64_RESTART=1` starts the editor; `BM64_LEVEL_DEBUG=1` logs its camera and picking.

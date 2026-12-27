@@ -33,6 +33,7 @@ namespace levels {
         std::string name;
         int stage;
         bool active;       // played on its stage
+        bool extra;        // an extra stage in Stage Select
     };
 
     extern const char* const stage_names[LEVEL_STAGES];
@@ -46,7 +47,26 @@ namespace levels {
     // The level played on its stage (one per stage), or none.
     void set_active(const std::string& file, bool active);
 
-    // RDRAM data: the active levels, for netplay's host to send; a client (and the host) plays the session's.
+    // An extra stage: Stage Select offers the level after the game's own stages (any number, EXTRA_MAX at most).
+    void set_extra(const std::string& file, bool extra);
+
+    // Stage Select's hooks (tools/eightslots/gen_patches.py). Its stage number runs on past the game's own stages.
+    void select_opened(uint8_t* rdram, int32_t* last_stage); // it worked out its last stage: the extra ones follow
+    void select_entered(uint8_t* rdram);                      // back from a battle on an extra stage: that one again
+    void select_left(uint8_t* rdram);                         // the config gets the base stage, RDRAM the level
+    int32_t select_base(uint8_t* rdram, int32_t stage);       // the stage whose preview an entry shows
+    int32_t select_name(uint8_t* rdram, int32_t name);        // the name (address) of the entry shown
+
+    // Stage Select's preview of the entry shown: the grid file to load for it (-1 when it is a stage as the game has
+    // it), then that file's address; then the model its object is made from; then the object, once it is placed.
+    int32_t preview_grid(uint8_t* rdram);
+    void preview_loaded(uint8_t* rdram, uint32_t grid_file);
+    uint32_t preview_model(uint8_t* rdram, uint32_t model);
+    void fit_preview(uint8_t* rdram, uint32_t object);
+    void begin_preview(uint8_t* rdram, uint32_t grid_file, int stage, const uint32_t* record, size_t words);
+    void file_loaded(uint32_t address, uint32_t size); // the game loaded a file
+
+    // RDRAM data: the active levels and the extra stages, for netplay's host to send; a client (and the host) plays the session's.
     std::vector<uint8_t> session_data();
     void set_session_data(const uint8_t* data, size_t size);
 
